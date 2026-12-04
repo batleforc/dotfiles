@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Back up and restore the Zen Browser bookmarks.
+
+  zen-bookmarks backup [FILE]     export to a bookmarks HTML file
+                                  (default: ~/Documents/zen-bookmarks/bookmarks-<date>.html)
+  zen-bookmarks import FILE       replace the bookmarks with FILE at the next Zen start
+  zen-bookmarks profile           show which profile is used
+
+  --profile DIR                   use this profile instead of the one Zen starts
+
+The file is the standard Netscape bookmarks HTML that every browser reads, so
+it also works with Zen's own Library > Import (which merges instead of
+replacing) or with Firefox/Chrome.
+
+backup works while Zen runs: it reads a copy of places.sqlite.
+import needs Zen closed: it drops FILE as <profile>/bookmarks.html and sets
+browser.places.importBookmarksHTML in prefs.js, so Zen replaces every
+bookmark with the file's content at its next start, then clears the pref.
+The current bookmarks are backed up first.
+
+Only bookmarks (folders, separators, tags, keywords): Zen's pinned tabs,
+essentials and workspaces live in the session, not here.
+"""
+import argparse
+import configparser
+import datetime as dt
+import fcntl
+import html
+import os
+import shutil
+import sqlite3
+import sys
+import tempfile
+from pathlib import Path
+
+HOME = Path.home()
+ROOTS = [
+    HOME / ".config/zen",
+    HOME / ".zen",
+    HOME / ".var/app/app.zen_browser.zen/config/zen",
+    HOME / ".var/app/app.zen_browser.zen/.zen",
+]
+BACKUP_DIR = Path(os.environ.get("ZEN_BOOKMARKS_DIR", HOME / "Documents/zen-bookmarks"))
+
+TYPE_BOOKMARK, TYPE_FOLDER, TYPE_SEPARATOR = 1, 2, 3
+
+
+def die(msg):
+    sys.exit(f"zen-bookmarks: {msg}")
+
+
+def find_profile():
+    """The profile Zen starts: [Install*] Default= in installs.ini/profiles.ini,
+    else the profile marked Default=1, else the only one."""
+    for root in ROOTS:
+        ini = root / "profiles.ini"
+        if not ini.is_file():
+            continue
+        cfg = configparser.ConfigParser(interpolation=None)
+        cfg.read([ini, root / "installs.ini"])
+        # Install sections ([Install<hash>] here, [<hash>] in installs.ini)
+        # name the profile this Zen build starts.
+        candidates = [cfg.get(s, "Default") for s in cfg.sections()
+                      if not s.startswith(("Profile", "General")) and cfg.has_option(s, "Default")]
+        for sec in cfg.sections():
+            if sec.startswith("Profile") and cfg.get(sec, "Default", fallback="0") == "1":
+                candidates.append(cfg.get(sec, "Path"))
+        candidates += [cfg.get(s, "Path") for s in cfg.sections()
+                       if s.startswith("Profile") and cfg.has_option(s, "Path")]
+        for rel in candidates:
+            p = Path(rel) if rel.startswith("/") else root / rel
+            if (p / "places.sqlite").is_file():
+                return p
+    die("no Zen profile with a places.sqlite found (start Zen once, or pass --profile)")
+
+
+def zen_running(profile):
+    """Zen holds an fcntl lock on <profile>/.parentlock while it runs. The
+    <profile>/lock symlink is not enough: a crash leaves it behind, and its pid
+    is a sandbox pid under Flatpak. Taking the lock ourselves settles it."""
+    parentlock = profile / ".parentlock"
+    if not parentlock.exists():
+        return False
+    with open(parentlock, "rb+") as f:
+        try:
+            fcntl.lockf(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return True
+        fcntl.lockf(f, fcntl.LOCK_UN)
+    return False
+
+
+def read_bookmarks(profile):
+    """Copy places.sqlite (+ WAL) aside: Zen keeps the live one locked."""
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in ("places.sqlite", "places.sqlite-wal"):
+            if (profile / name).exists():
+                shutil.copy2(profile / name, Path(tmp) / name)
+        db = sqlite3.connect(Path(tmp) / "places.sqlite")
+        db.row_factory = sqlite3.Row
+        rows = db.execute("""
+            SELECT b.id, b.type, b.parent, b.position, b.title, b.guid,
+                   b.dateAdded, b.lastModified, b.fk, p.url, k.keyword
+            FROM moz_bookmarks b
+            LEFT JOIN moz_places p ON p.id = b.fk
+            LEFT JOIN moz_keywords k ON k.place_id = b.fk
+            ORDER BY b.parent, b.position""").fetchall()
+        db.close()
+    return rows
+
+
+def to_html(rows):
+    by_id = {r["id"]: r for r in rows}
+    children = {}
+    for r in rows:
+        children.setdefault(r["parent"], []).append(r)
+    guid_id = {r["guid"]: r["id"] for r in rows}
+
+    # Tags are folders under tags________ holding bookmarks that point at the
+    # tagged place (fk). Turn them back into TAGS="a,b" on each bookmark.
+    tags = {}
+    for folder in children.get(guid_id.get("tags________"), []):
+        for b in children.get(folder["id"], []):
+            tags.setdefault(b["fk"], []).append(folder["title"] or "")
+
+    def attrs(r):
+        a = []
+        if r["dateAdded"]:
+            a.append(f'ADD_DATE="{r["dateAdded"] // 1_000_000}"')
+        if r["lastModified"]:
+            a.append(f'LAST_MODIFIED="{r["lastModified"] // 1_000_000}"')
+        return " ".join(a)
+
+    out = []
+
+    def emit(parent_id, depth):
+        pad = "    " * depth
+        out.append(f"{pad}<DL><p>")
+        for r in children.get(parent_id, []):
+            title = html.escape(r["title"] or "")
+            if r["type"] == TYPE_FOLDER:
+                out.append(f"{pad}    <DT><H3 {attrs(r)}>{title}</H3>")
+                emit(r["id"], depth + 1)
+            elif r["type"] == TYPE_SEPARATOR:
+                out.append(f"{pad}    <HR>")
+            elif r["url"]:
+                extra = ""
+                if r["keyword"]:
+                    extra += f' SHORTCUTURL="{html.escape(r["keyword"])}"'
+                if r["fk"] in tags:
+                    extra += f' TAGS="{html.escape(",".join(sorted(tags[r["fk"]])))}"'
+                out.append(f'{pad}    <DT><A HREF="{html.escape(r["url"])}" {attrs(r)}{extra}>{title}</A>')
+        out.append(f"{pad}</DL><p>")
+
+    # Same layout as Firefox's own export: the menu's content at the top
+    # level, then the toolbar and "Other bookmarks" as flagged folders, which
+    # the importer maps back to their roots.
+    menu = guid_id.get("menu________")
+    out += [
+        "<!DOCTYPE NETSCAPE-Bookmark-file-1>",
+        '<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">',
+        "<TITLE>Bookmarks</TITLE>",
+        "<H1>Bookmarks Menu</H1>",
+        "",
+    ]
+    body_start = len(out)
+    emit(menu, 0)
+    inner = out[body_start:-1]  # drop the closing </DL><p> to append the roots
+    del out[body_start:]
+    out += inner
+    for guid, flag, name in (("toolbar_____", "PERSONAL_TOOLBAR_FOLDER", "Bookmarks Toolbar"),
+                             ("unfiled_____", "UNFILED_BOOKMARKS_FOLDER", "Other Bookmarks")):
+        rid = guid_id.get(guid)
+        if rid is None or not children.get(rid):
+            continue
+        out.append(f'    <DT><H3 {attrs(by_id[rid])} {flag}="true">{name}</H3>')
+        emit(rid, 1)
+    out.append("</DL><p>")
+    count = sum(1 for r in rows if r["type"] == TYPE_BOOKMARK and r["url"]
+                and r["parent"] not in {f["id"] for f in children.get(guid_id.get("tags________"), [])})
+    return "\n".join(out) + "\n", count
+
+
+def backup(profile, dest):
+    text, count = to_html(read_bookmarks(profile))
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(text, encoding="utf-8")
+    print(f"{count} bookmarks -> {dest}")
+    return dest
+
+
+def default_dest(suffix=""):
+    return BACKUP_DIR / f"bookmarks-{dt.datetime.now():%Y-%m-%d_%H%M%S}{suffix}.html"
+
+
+def import_(profile, src):
+    if not src.is_file():
+        die(f"{src}: no such file")
+    head = src.read_text(encoding="utf-8", errors="replace")[:2048].upper()
+    if "NETSCAPE-BOOKMARK-FILE" not in head and "<DL>" not in head:
+        die(f"{src}: not a bookmarks HTML file")
+    if zen_running(profile):
+        die("Zen is running: close it first (it rewrites prefs.js on exit)")
+
+    backup(profile, default_dest("-before-import"))
+    shutil.copyfile(src, profile / "bookmarks.html")
+    prefs = profile / "prefs.js"
+    lines = prefs.read_text(encoding="utf-8").splitlines() if prefs.exists() else []
+    lines = [l for l in lines if '"browser.places.importBookmarksHTML"' not in l]
+    lines.append('user_pref("browser.places.importBookmarksHTML", true);')
+    prefs.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"{src} staged in {profile.name}: Zen replaces its bookmarks with it at the next start.")
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="zen-bookmarks", description=__doc__.split("\n")[0],
+                                 epilog=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--profile", type=Path, help="profile directory (default: the one Zen starts)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    b = sub.add_parser("backup", help="export the bookmarks to HTML")
+    b.add_argument("file", nargs="?", type=Path)
+    i = sub.add_parser("import", help="replace the bookmarks at the next Zen start")
+    i.add_argument("file", type=Path)
+    sub.add_parser("profile", help="show the profile used")
+    args = ap.parse_args()
+
+    profile = args.profile.expanduser().resolve() if args.profile else find_profile()
+    if not (profile / "places.sqlite").is_file():
+        die(f"{profile}: no places.sqlite, not a Zen profile")
+
+    if args.cmd == "backup":
+        backup(profile, (args.file or default_dest()).expanduser())
+    elif args.cmd == "import":
+        import_(profile, args.file.expanduser())
+    else:
+        print(profile)
+
+
+if __name__ == "__main__":
+    main()
