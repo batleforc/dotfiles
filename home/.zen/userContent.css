@@ -1,0 +1,47 @@
+/* BatleHub for Zen: Zen's own pages (new tab, settings, add-ons, about:*).
+   Web sites are left alone. Tokens: see userChrome.css.
+   Copied into <profile>/chrome/ by run_onchange_after_install-zen-prefs.sh. */
+
+/* Blank and new tab: true black, so an empty tab never flashes grey on OLED. */
+@-moz-document url("about:blank"), url("about:newtab"), url("about:home"), url("about:privatebrowsing") {
+    html,
+    body {
+        background-color: #030001 !important;
+    }
+}
+
+/* Settings, add-ons, about:config, downloads...: the Firefox design tokens
+   every in-content page reads. */
+@-moz-document url-prefix("about:preferences"), url-prefix("about:settings"),
+    url-prefix("about:addons"), url-prefix("about:config"), url-prefix("about:downloads"),
+    url-prefix("about:support"), url-prefix("about:profiles"), url-prefix("about:logins"),
+    url-prefix("about:processes"), url-prefix("about:protections") {
+    :root {
+        --background-color-canvas: #030001 !important;
+        --background-color-box: #0c0405 !important;
+        --background-color-box-info: #140809 !important;
+        --text-color: #f4e4e2 !important;
+        --text-color-deemphasized: #a07c76 !important;
+        --border-color: #463230 !important;
+        --border-color-interactive: #885b57 !important;
+        --color-accent-primary: #ff343d !important;
+        --color-accent-primary-hover: #ff5a61 !important;
+        --color-accent-primary-active: #e02a33 !important;
+        --button-text-color-primary: #080202 !important;
+        --link-color: #e8894a !important;
+        --link-color-hover: #f0a374 !important;
+        --focus-outline-color: #fdc436 !important;
+
+        /* Older in-content names some pages still use. */
+        --in-content-page-background: #030001 !important;
+        --in-content-box-background: #0c0405 !important;
+        --in-content-page-color: #f4e4e2 !important;
+        --in-content-primary-button-background: #ff343d !important;
+        --in-content-primary-button-text-color: #080202 !important;
+    }
+
+    ::selection {
+        background-color: #ff343d !important;
+        color: #080202 !important;
+    }
+}

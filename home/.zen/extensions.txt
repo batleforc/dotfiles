@@ -1,0 +1,8 @@
+# Zen extensions, installed into each profile by
+# run_onchange_after_install-zen-prefs.sh when missing.
+# <extension id> <addons.mozilla.org slug>   (id: about:support > Extensions;
+# slug: the last part of the AMO page URL). Zen updates them itself afterwards.
+# Removing a line does not uninstall: remove it from about:addons as well.
+{446900e4-71c2-419f-a6a7-df9c091e268b} bitwarden-password-manager
+{a4c4eda4-fb84-4a84-b4a1-f7c1cbf2a1ad} refined-github-
+antidote_uni11_firefox@druide.com connecteur-pour-a11

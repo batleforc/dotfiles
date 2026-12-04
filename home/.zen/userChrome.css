@@ -1,0 +1,203 @@
+/* BatleHub for Zen: the browser chrome (tabs, sidebar, URL bar, panels).
+   Same tokens as dms/themes/batlehub, niri/batlehub.kdl and Ghostty:
+
+     ink #f4e4e2    dim ink #a07c76    rule #463230    strong rule #885b57
+     Signal Crimson #ff343d  action     Aged Copper #e8894a  pending (loading)
+     Signal Amber   #fdc436  focus only error        #f05129
+     ground #030001 (true black on OLED)   surfaces #0c0405 / #140809 / #1c1011
+     crimson container #2b0b0e (selected)
+
+   Copied into <profile>/chrome/ by run_onchange_after_install-zen-prefs.sh.
+   The workspace gradient Zen paints from its theme picker is overridden: its
+   values are inline styles, hence the !important everywhere.
+   Live debugging: Ctrl+Alt+Shift+I (browser toolbox). */
+
+:root {
+    --bh-ink: #f4e4e2;
+    --bh-ink-dim: #a07c76;
+    --bh-rule: #463230;
+    --bh-rule-strong: #885b57;
+    --bh-crimson: #ff343d;
+    --bh-crimson-ink: #080202;
+    --bh-crimson-container: #2b0b0e;
+    --bh-copper: #e8894a;
+    --bh-amber: #fdc436;
+    --bh-error: #f05129;
+    --bh-ground: #030001;
+    --bh-surface: #0c0405;
+    --bh-surface-high: #140809;
+    --bh-surface-variant: #1c1011;
+
+    /* Zen derives most of its palette from these two. */
+    --zen-primary-color: var(--bh-crimson) !important;
+    --zen-branding-dark: var(--bh-surface) !important;
+
+    --zen-main-browser-background: var(--bh-ground) !important;
+    --zen-main-browser-background-toolbar: var(--bh-ground) !important;
+    --zen-themed-toolbar-bg-transparent: var(--bh-ground) !important;
+
+    --zen-colors-primary: var(--bh-crimson-container) !important;
+    --zen-colors-secondary: var(--bh-surface-variant) !important;
+    --zen-colors-tertiary: var(--bh-surface) !important;
+    --zen-colors-hover-bg: var(--bh-surface-variant) !important;
+    --zen-colors-primary-foreground: var(--bh-ink) !important;
+    --zen-colors-border: var(--bh-rule) !important;
+    --zen-colors-border-contrast: var(--bh-rule) !important;
+    --zen-colors-input-bg: var(--bh-surface-high) !important;
+    --zen-input-border-color: var(--bh-rule) !important;
+
+    --zen-dialog-background: var(--bh-surface-high) !important;
+    --zen-in-content-dialog-background: var(--bh-surface-high) !important;
+    --zen-urlbar-background: var(--bh-surface-high) !important;
+    --zen-toolbar-element-bg: transparent !important;
+    --zen-toolbar-element-bg-hover: var(--bh-surface-variant) !important;
+    --zen-accent-button-background: var(--bh-crimson) !important;
+    --zen-accent-button-color: var(--bh-crimson-ink) !important;
+    --zen-sidebar-themed-icon-fill: var(--bh-ink-dim) !important;
+
+    --toolbox-textcolor: var(--bh-ink) !important;
+    --toolbar-color-scheme: dark !important;
+    --toolbar-field-color: var(--bh-ink) !important;
+    --toolbar-field-focus-color: var(--bh-ink) !important;
+    --toolbarbutton-icon-fill: var(--bh-ink) !important;
+    --toolbarbutton-background-color-hover: var(--bh-surface-variant) !important;
+
+    --arrowpanel-background: var(--bh-surface) !important;
+    --arrowpanel-color: var(--bh-ink) !important;
+    --arrowpanel-border-color: var(--bh-rule) !important;
+    --panel-separator-color: var(--bh-rule) !important;
+
+    /* Amber marks focus and nothing else, as on niri's focus ring. */
+    --focus-outline-color: var(--bh-amber) !important;
+    --button-background-color-primary: var(--bh-crimson) !important;
+    --button-text-color-primary: var(--bh-crimson-ink) !important;
+    --zen-loading-progress-bar-color: var(--bh-copper) !important; /* pending */
+    --tab-loading-fill: var(--bh-copper) !important;
+}
+
+/* Translucent window (zen.widget.linux.transparency): the ground lets a little
+   of the wallpaper through instead of being solid black. */
+@media -moz-pref("zen.widget.linux.transparency") {
+    :root {
+        --zen-main-browser-background: color-mix(in srgb, var(--bh-ground) 85%, transparent) !important;
+        --zen-main-browser-background-toolbar: color-mix(in srgb, var(--bh-ground) 85%, transparent) !important;
+        --zen-themed-toolbar-bg-transparent: transparent !important;
+    }
+}
+
+/* --- Tabs ---------------------------------------------------------------- */
+/* Selected: crimson container, with a crimson bar on the leading edge. */
+.tabbrowser-tab[visuallyselected]:not([zen-essential]) > .tab-stack > .tab-background {
+    background: var(--bh-crimson-container) !important;
+    box-shadow: inset 2px 0 0 var(--bh-crimson) !important;
+}
+.tabbrowser-tab:not([visuallyselected], [multiselected="true"]):hover > .tab-stack > .tab-background {
+    background: var(--bh-surface-variant) !important;
+}
+.tabbrowser-tab[multiselected="true"]:not([visuallyselected]) > .tab-stack > .tab-background {
+    background: var(--bh-surface-high) !important;
+    box-shadow: inset 2px 0 0 var(--bh-rule-strong) !important;
+}
+/* Essentials (the icon grid on top). */
+.tabbrowser-tab[zen-essential] {
+    --zen-essential-tab-selected-bg: var(--bh-crimson-container) !important;
+    --zen-essential-tab-selected-bg-hover: color-mix(in srgb, var(--bh-crimson) 25%, var(--bh-crimson-container)) !important;
+}
+/* Unloaded tabs read as dim ink. */
+.tabbrowser-tab[pending] .tab-label {
+    color: var(--bh-ink-dim) !important;
+}
+/* Tabs playing sound: copper icon, the colour of "in progress". */
+.tabbrowser-tab[soundplaying] .tab-icon-overlay {
+    fill: var(--bh-copper) !important;
+}
+
+/* Essentials: tiles on a surface with a rule, crimson once selected. */
+.tabbrowser-tab[zen-essential]:not([visuallyselected]) > .tab-stack > .tab-background {
+    background: var(--bh-surface-high) !important;
+    outline: 1px solid var(--bh-rule) !important;
+    outline-offset: -1px;
+}
+.tabbrowser-tab[zen-essential]:not([visuallyselected]):hover > .tab-stack > .tab-background {
+    background: var(--bh-surface-variant) !important;
+    outline-color: var(--bh-rule-strong) !important;
+}
+.tabbrowser-tab[zen-essential][visuallyselected] > .tab-stack > .tab-background {
+    outline: 1px solid var(--bh-crimson) !important;
+    outline-offset: -1px;
+}
+
+/* --- Extension grid ------------------------------------------------------ */
+/* Pinned extensions as a row of pills under the URL bar (Zen moves them
+   there: zen.view.overflow-webext-toolbar-threshold = 0 in user.js). */
+#zen-overflow-extensions-list {
+    gap: 6px !important;
+    padding: 6px 2px 2px !important;
+    --uei-icon-size: 16px !important;
+
+    & .unified-extensions-item-action-button {
+        height: 30px !important;
+        background-color: var(--bh-surface-high) !important;
+        outline: 1px solid var(--bh-rule);
+        outline-offset: -1px;
+        border-radius: 8px !important;
+        transition: background-color 0.1s ease-in-out, outline-color 0.1s ease-in-out;
+
+        &:hover {
+            background-color: var(--bh-surface-variant) !important;
+            outline-color: var(--bh-rule-strong);
+        }
+        &:is([open], :active) {
+            background-color: var(--bh-crimson-container) !important;
+            outline-color: var(--bh-crimson);
+        }
+    }
+
+    /* Counters (blocked requests, scripts...) in crimson, whatever colour the
+       extension asks for. */
+    & .toolbarbutton-badge {
+        background-color: var(--bh-crimson) !important;
+        color: var(--bh-crimson-ink) !important;
+        box-shadow: 0 0 0 2px var(--bh-ground) !important;
+        font-weight: 600 !important;
+    }
+}
+
+/* --- URL bar ------------------------------------------------------------- */
+/* The address in the terminal's font: it is a path, not prose. */
+#urlbar-input,
+.urlbarView-url {
+    font-family: "FiraCode Nerd Font", monospace !important;
+}
+#urlbar[focused] > #urlbar-background,
+#urlbar[breakout-extend] > #urlbar-background {
+    background: var(--bh-surface-high) !important;
+    outline: 1px solid var(--bh-rule) !important;
+}
+.urlbarView-row[selected] > .urlbarView-row-inner {
+    background: var(--bh-crimson-container) !important;
+    box-shadow: inset 2px 0 0 var(--bh-crimson) !important;
+}
+.urlbarView-url {
+    color: var(--bh-copper) !important;
+}
+
+/* --- Web page frame ------------------------------------------------------ */
+/* A rule around the page, like the inactive niri border. */
+#tabbrowser-tabbox {
+    --zen-appcontent-border: 1px solid var(--bh-rule) !important;
+}
+
+/* --- Menus and panels ---------------------------------------------------- */
+menupopup,
+panel {
+    --panel-background: var(--bh-surface) !important;
+    --panel-color: var(--bh-ink) !important;
+    --panel-border-color: var(--bh-rule) !important;
+    --menuitem-hover-background-color: var(--bh-crimson-container) !important;
+}
+
+::selection {
+    background-color: var(--bh-crimson) !important;
+    color: var(--bh-crimson-ink) !important;
+}

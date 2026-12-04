@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Copy the Zen Browser prefs, BatleHub chrome CSS and extensions kept in .zen/ (not deployed as is:
+# chezmoi skips dot-names in the source) into every Zen profile found.
+# Profile folders have random names, so chezmoi cannot target them directly.
+# Copies, not symlinks: a Flatpak Zen cannot follow a link out of its sandbox.
+# run_onchange_: re-runs when one of these hashes changes.
+# user.js:        {{ include ".zen/user.js" | sha256sum }}
+# userChrome.css: {{ include ".zen/userChrome.css" | sha256sum }}
+# userContent.css: {{ include ".zen/userContent.css" | sha256sum }}
+# extensions.txt: {{ include ".zen/extensions.txt" | sha256sum }}
+# Extensions: each one missing from a profile is downloaded from AMO into
+# <profile>/extensions/<id>.xpi; Zen installs it at its next start
+# (user.js sets extensions.autoDisableScopes so it starts enabled).
+set -euo pipefail
+
+src="$(mktemp -d)"
+trap 'rm -rf "$src"' EXIT
+cat >"$src/user.js" <<'ZEN_EOF'
+{{ include ".zen/user.js" -}}
+ZEN_EOF
+cat >"$src/userChrome.css" <<'ZEN_EOF'
+{{ include ".zen/userChrome.css" -}}
+ZEN_EOF
+cat >"$src/userContent.css" <<'ZEN_EOF'
+{{ include ".zen/userContent.css" -}}
+ZEN_EOF
+cat >"$src/extensions.txt" <<'ZEN_EOF'
+{{ include ".zen/extensions.txt" -}}
+ZEN_EOF
+
+# Download an extension once per run, then copy it into each profile.
+fetch_xpi() { # <id> <slug>
+    local xpi="$src/$1.xpi"
+    [ -s "$xpi" ] && return 0
+    curl -fsSL --retry 2 -o "$xpi" \
+        "https://addons.mozilla.org/firefox/downloads/latest/$2/latest.xpi" || {
+        rm -f "$xpi"; echo "  ! $2: download failed, will retry at the next run" >&2; return 1
+    }
+}
+
+install_extensions() { # <profile>
+    local id slug failed=0
+    mkdir -p "$1/extensions"
+    while read -r id slug; do
+        case "$id" in ''|'#'*) continue ;; esac
+        [ -e "$1/extensions/$id.xpi" ] && continue
+        if fetch_xpi "$id" "$slug"; then
+            install -m 644 "$src/$id.xpi" "$1/extensions/$id.xpi"
+            echo "  + $slug"
+        else
+            failed=1
+        fi
+    done <"$src/extensions.txt"
+    return "$failed"
+}
+
+# Native (XDG and legacy) then Flatpak profile roots.
+roots=(
+    "$HOME/.config/zen"
+    "$HOME/.zen"
+    "$HOME/.var/app/app.zen_browser.zen/config/zen"
+    "$HOME/.var/app/app.zen_browser.zen/.zen"
+)
+
+found=0
+download_failed=0
+for root in "${roots[@]}"; do
+    [ -f "$root/profiles.ini" ] || continue
+    # Every profile listed, not only the default: a profile left out would
+    # silently miss the prefs.
+    while IFS= read -r rel; do
+        case "$rel" in /*) profile="$rel" ;; *) profile="$root/$rel" ;; esac
+        [ -d "$profile" ] || continue
+        mkdir -p "$profile/chrome"
+        install -m 644 "$src/user.js" "$profile/user.js"
+        install -m 644 "$src/userChrome.css" "$profile/chrome/userChrome.css"
+        install -m 644 "$src/userContent.css" "$profile/chrome/userContent.css"
+        echo "Zen prefs -> $profile"
+        install_extensions "$profile" || download_failed=1
+        found=1
+    done < <(sed -n 's/^Path=//p' "$root/profiles.ini")
+done
+
+if [ "$found" = 0 ]; then
+    echo "No Zen profile yet: start Zen once, then run \`chezmoi apply\` again."
+    echo "(chezmoi only re-runs this when .zen/ changes: \`chezmoi state delete-bucket --bucket=entryState\` forces it.)"
+fi
+
+# A failed download exits non-zero so chezmoi keeps this script pending and
+# runs it again at the next `chezmoi apply`.
+exit "$download_failed"
